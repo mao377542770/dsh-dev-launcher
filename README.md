@@ -18,13 +18,20 @@ DSH 插件：把原来的 Windows 桌面启动器简化成侧边栏里的一个�
 
 ## 安装
 
-在 DSH 的「插件 → 添加插件」里选择这个目录，或在当前 profile 执行：
+已发布到 npm 后，其他用户可以直接按名字安装：
+
+- **Web 界面**：左侧「插件」页 →「添加插件」→ 输入 `dsh-dev-launcher`（也可以写 `dsh-dev-launcher@0.2.0` 锁定版本）。
+- **CLI**（非 Desktop 管理的 profile）：`dsh plugin --profile <profile 名> add dsh-dev-launcher`。
+
+安装要求 DSH ≥ `0.2.2-rc.1`（`package.json` 的 `engines.dsh` 会在安装前校验）。插件管理会用 profile 目录里的 pnpm 拉包，适用当前配置的 registry；国内镜像还没同步到新版本时，可以换官方源或指定 `--registry`。
+
+本地开发也可以直接装目录：
 
 ```powershell
-dsh plugin add D:\path\to\dsh-dev-launcher
+dsh plugin add D:\WorkSpace\dsh-dev-launcher
 ```
 
-安装后新开一个会话，左侧边栏会出现「开发启动器」图标。
+安装后新开一个会话（Host 代码在重启 DSH 后才加载），左侧边栏会出现「开发启动器」图标。
 
 ## 工具
 
@@ -37,6 +44,23 @@ dev_launcher({ action: "start", project: "karasu_web" })
 ```
 
 工具结果以文本返回，直接出现在对话里；`logs` 同时按行数和约 12000 字符做上限。
+
+## 发布（维护者）
+
+```powershell
+npm login --registry https://registry.npmjs.org/
+npm publish
+```
+
+`package.json` 已声明 `publishConfig.registry`，发布固定走 npmjs，不受本机 `npmmirror` 配置影响。发版流程：
+
+```powershell
+npm version patch          # 或 minor / major，同时打 tag
+git push --follow-tags
+npm publish
+```
+
+发布前可先干跑一次确认打包内容：`npm pack --dry-run`。
 
 ## 配置
 

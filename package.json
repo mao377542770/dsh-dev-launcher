@@ -1,9 +1,8 @@
 {
   "name": "dsh-dev-launcher",
   "version": "0.2.0",
-  "private": true,
+  "description": "Scan each workspace for package.json projects, set a port, and start or stop them. Console output is shown in the panel and the agent can read the same in-memory output through the dev_launcher tool; nothing is written to a log file.",
   "type": "module",
-  "description": "Scan each workspace for runnable package.json projects, configure a port, and start or stop them with the console output right in the panel.",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
@@ -33,5 +32,30 @@
       ]
     }
   },
-  "license": "MIT"
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "dev-server",
+    "launcher",
+    "npm-scripts",
+    "port"
+  ],
+  "author": "mao377542770",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mao377542770/dsh-dev-launcher.git"
+  },
+  "homepage": "https://github.com/mao377542770/dsh-dev-launcher#readme",
+  "bugs": {
+    "url": "https://github.com/mao377542770/dsh-dev-launcher/issues"
+  },
+  "engines": {
+    "dsh": ">=0.2.2-rc.1"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
 }
