@@ -1,0 +1,9 @@
+# dsh-dev-launcher bundle patch.
+#
+# The Node half only owns the /dsh-dev-launcher/api routes (workspace scan,
+# project store, process control). The browser half is served through
+# exports["./client"] and mounted by the client boot graph, where it registers
+# one sidebar panel.
+- insert:
+    - id: dev-launcher
+      name: 'dsh-dev-launcher'
