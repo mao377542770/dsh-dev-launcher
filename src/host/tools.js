@@ -235,6 +235,11 @@ export function createDevLauncherTool({ ctx, store, manager }) {
           description: '工作区 id、名称或目录路径（绝对路径最稳，通常就是当前工作目录）；'
             + 'list / start-all / stop-all 用它限定范围。不传表示全部工作区。',
         },
+        force: {
+          type: 'boolean',
+          description: 'action=start 时是否先结束占用该端口的进程再启动；'
+            + '仅在用户明确同意结束那个进程时设为 true。',
+        },
         lines: {
           type: 'integer',
           description: 'action=logs 时返回的尾部行数，默认 120，最多 400。',
@@ -250,7 +255,7 @@ export function createDevLauncherTool({ ctx, store, manager }) {
       render: (_args, value) => [{ type: 'text', text: value.text }],
     },
     /**
-     * @param {{ action: string, project?: string, workspace?: string, lines?: number }} args
+     * @param {{ action: string, project?: string, workspace?: string, force?: boolean, lines?: number }} args
      * @returns {Promise<{ text: string }>}
      */
     async execute(args) {
@@ -339,7 +344,7 @@ export function createDevLauncherTool({ ctx, store, manager }) {
       }
 
       if (action === 'start') {
-        const summary = await manager.start(project)
+        const summary = await manager.start(project, { force: args.force === true })
         return { text: '已启动 ' + project.name + (summary.pid ? '（PID ' + summary.pid + '）' : '')
           + (project.port === null ? '' : '，端口 ' + project.port) + '。用 action="logs" 读取控制台。' }
       }

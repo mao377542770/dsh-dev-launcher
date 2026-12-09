@@ -7,12 +7,14 @@ export class LauncherError extends Error {
    * @param {string} code - stable machine code the client may translate.
    * @param {string} message - human-readable reason.
    * @param {number} status - HTTP status for the JSON envelope.
+   * @param {Record<string, unknown>} [details] - structured extras the panel may act on (e.g. port owners).
    */
-  constructor(code, message, status = 400) {
+  constructor(code, message, status = 400, details = undefined) {
     super(message)
     this.name = 'LauncherError'
     this.code = code
     this.status = status
+    this.details = details
   }
 }
 

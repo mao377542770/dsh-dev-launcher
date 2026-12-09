@@ -272,7 +272,7 @@ const METHODS = {
     const id = requireId(payload.id, 'id')
     const project = await store.find(id)
     if (project === undefined) throw new LauncherError('not-found', '启动项不存在', 404)
-    return manager.start(project)
+    return manager.start(project, { force: payload.force === true })
   },
 
   /**
@@ -356,7 +356,9 @@ export function createHandler(deps) {
       sendJson(res, 200, { ok: true, data })
     } catch (error) {
       if (error instanceof LauncherError) {
-        sendJson(res, error.status, { ok: false, error: { code: error.code, message: error.message } })
+        const envelope = { code: error.code, message: error.message }
+        if (error.details !== undefined) envelope.details = error.details
+        sendJson(res, error.status, { ok: false, error: envelope })
         return
       }
       sendJson(res, 500, { ok: false, error: { code: 'internal', message: messageOf(error) } })

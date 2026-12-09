@@ -87,6 +87,16 @@ window.__ModuleLoader__.load({
       errWorkspaceMissing: '工作区不存在，请刷新后重试。',
       errPortRequired: '命令里使用了 {port}，请先填写端口。',
       portInvalid: '端口必须是 1–65535 的数字。',
+      portBusyTitle: '端口被占用',
+      portBusyIntro: '端口 {port} 正被这些进程占用：',
+      portBusyAsk: '结束这些进程，并用该端口启动「{name}」吗？',
+      portBusyWarn: '结束进程会丢失它未保存的数据。只有确认它是这个端口的旧服务或残留进程时，才继续。',
+      portBusyKill: '结束并启动',
+      portBusyCancel: '取消',
+      portBusyDone: '已结束占用端口 {port} 的进程，并启动「{name}」。',
+      portBusyUnknown: '未知进程',
+      errPortBusy: '结束占用进程后端口仍被占用，请手动处理。',
+      errPortKillFailed: '无法结束占用端口的进程（可能是权限不足）。',
     }
 
     const en = {
@@ -156,6 +166,16 @@ window.__ModuleLoader__.load({
       errWorkspaceMissing: 'Workspace not found. Refresh and try again.',
       errPortRequired: 'The command uses {port}; fill the port in first.',
       portInvalid: 'The port must be a number between 1 and 65535.',
+      portBusyTitle: 'Port in use',
+      portBusyIntro: 'Port {port} is held by:',
+      portBusyAsk: 'End these processes and start "{name}" on port {port}?',
+      portBusyWarn: 'Ending a process loses its unsaved work. Continue only when this is the old server or a leftover process on that port.',
+      portBusyKill: 'End and start',
+      portBusyCancel: 'Cancel',
+      portBusyDone: 'Ended the process on port {port} and started "{name}".',
+      portBusyUnknown: 'Unknown process',
+      errPortBusy: 'The port is still in use after ending the process. Handle it manually.',
+      errPortKillFailed: 'Could not end the process on that port (permissions may be missing).',
     }
 
     const CSS = `
@@ -265,6 +285,8 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-primary); outline: none; }
 .dl-input:focus { border-color: var(--dsw-alias-brand-primary); }
 .dl-help { margin: 6px 0 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dl-owners { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.7;
+  color: var(--dsw-alias-label-secondary); }
 
 .dl-cand { display: flex; align-items: center; gap: 10px; padding: 10px 0; flex-wrap: wrap;
   border-bottom: 1px solid var(--dsw-alias-border-l1); }
@@ -307,6 +329,7 @@ window.__ModuleLoader__.load({
         const error = new Error(body && body.error && body.error.message ? body.error.message : 'HTTP ' + response.status)
         error.code = body && body.error && body.error.code ? body.error.code : 'http-' + response.status
         error.status = response.status
+        error.details = body && body.error && body.error.details ? body.error.details : undefined
         throw error
       }
       return body.data
@@ -321,6 +344,8 @@ window.__ModuleLoader__.load({
     function errorText(t, error) {
       const code = error && error.code ? String(error.code) : ''
       if (code === 'port-in-use') return t('errPortInUse')
+      if (code === 'port-busy') return t('errPortBusy')
+      if (code === 'port-kill-failed') return t('errPortKillFailed')
       if (code === 'already-running') return t('errAlreadyRunning')
       if (code === 'running') return t('errRunning')
       if (code === 'not-found') return t('errNotFound')
@@ -329,6 +354,17 @@ window.__ModuleLoader__.load({
       if (code === 'port-required') return t('errPortRequired')
       if (code === 'forbidden') return t('errForbidden')
       return error && error.message ? String(error.message) : String(error)
+    }
+
+    /**
+     * Replace `{name}` placeholders in one localized string.
+     * @param {string} template - dictionary text.
+     * @param {Record<string, string | number>} values - substitutions.
+     * @returns {string}
+     */
+    function fill(template, values) {
+      return template.replace(/\{(\w+)\}/g, (match, key) =>
+        values[key] === undefined ? match : String(values[key]))
     }
 
     /**
@@ -684,6 +720,59 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Confirmation shown when the chosen port is held by another process: the
+     * user either cancels or allows ending those processes and starting anyway.
+     * @param {{ prompt: { project: object, port: number, owners: object[] }, t: Function, onCancel: Function, onConfirm: Function }} props
+     */
+    function PortBusyDialog({ prompt, t, onCancel, onConfirm }) {
+      const cancelRef = useRef(null)
+
+      useEffect(() => {
+        const onKey = (event) => { if (event.key === 'Escape') onCancel() }
+        window.addEventListener('keydown', onKey)
+        // Focus the safe choice so a stray Enter cannot kill a process.
+        const timer = setTimeout(() => {
+          if (cancelRef.current !== null) cancelRef.current.focus()
+        }, 0)
+        return () => {
+          window.removeEventListener('keydown', onKey)
+          clearTimeout(timer)
+        }
+      }, [onCancel])
+
+      return h('div', {
+        className: 'dl-backdrop',
+        onMouseDown: event => { if (event.target === event.currentTarget) onCancel() },
+      },
+        h('div', {
+          className: 'dl-dialog',
+          role: 'alertdialog',
+          'aria-modal': 'true',
+          'aria-label': t('portBusyTitle'),
+          style: { width: 'min(520px, 100%)' },
+        },
+          h('div', { className: 'dl-dialog-head' },
+            h('h2', null, t('portBusyTitle')),
+            h('span', { className: 'dl-chip' }, ':' + prompt.port),
+          ),
+          h('div', { className: 'dl-dialog-body' },
+            h('p', { style: { margin: '0 0 8px' } }, fill(t('portBusyIntro'), { port: prompt.port })),
+            h('ul', { className: 'dl-owners' }, prompt.owners.map(owner =>
+              h('li', { key: owner.pid },
+                (owner.name === '' ? t('portBusyUnknown') : owner.name) + '（PID ' + owner.pid + '）'))),
+            h('p', { className: 'dl-help', style: { marginTop: '14px' } },
+              fill(t('portBusyAsk'), { port: prompt.port, name: prompt.project.name })),
+            h('p', { className: 'dl-help', style: { color: 'var(--dsw-alias-state-error-primary)' } }, t('portBusyWarn')),
+          ),
+          h('div', { className: 'dl-dialog-foot' },
+            h('button', { className: 'dl-btn', ref: cancelRef, onClick: onCancel }, t('portBusyCancel')),
+            h('button', { className: 'dl-btn dl-btn-primary', onClick: onConfirm }, t('portBusyKill')),
+          ),
+        ),
+      )
+    }
+
+    /**
      * Dialog that edits name, command, port, and URL of one entry.
      * @param {{ project: object, t: Function, onClose: Function, onSaved: Function }} props
      */
@@ -770,25 +859,29 @@ window.__ModuleLoader__.load({
       const [frame, setFrame] = useState(null)
       const [workspaceId, setWorkspaceId] = useState('')
       const [error, setError] = useState('')
+      const [connectionError, setConnectionError] = useState('')
       const [busy, setBusy] = useState({})
       const [addOpen, setAddOpen] = useState(false)
       const [editing, setEditing] = useState(null)
       const [bulk, setBulk] = useState('')
-      const [bulkNotice, setBulkNotice] = useState(null)
+      const [notice, setNotice] = useState(null)
+      const [portPrompt, setPortPrompt] = useState(null)
       const workspaceRef = useRef('')
 
       const refresh = useCallback(async () => {
         try {
           const data = await api('state')
           setFrame(data)
-          setError('')
+          setConnectionError('')
           const ids = data.workspaces.map(item => item.id)
           if (!ids.includes(workspaceRef.current)) {
             workspaceRef.current = ids.length > 0 ? ids[0] : ''
             setWorkspaceId(workspaceRef.current)
           }
         } catch (failure) {
-          setError(errorText(t, failure))
+          // A poll failure is a connection banner, not an action error: it must
+          // not overwrite (or be overwritten by) an error the user needs to read.
+          setConnectionError(errorText(t, failure))
         }
       }, [t])
 
@@ -801,7 +894,8 @@ window.__ModuleLoader__.load({
       const selectWorkspace = (id) => {
         workspaceRef.current = id
         setWorkspaceId(id)
-        setBulkNotice(null)
+        setNotice(null)
+        setError('')
       }
 
       const run = async (id, work) => {
@@ -817,7 +911,64 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const start = (project) => run(project.id, () => api('start', { id: project.id }))
+      /**
+       * Start one project. A port conflict comes back with the listening pids,
+       * so the panel can ask before ending them instead of only printing an error.
+       * @param {object} project
+       */
+      const start = async (project) => {
+        if (busy[project.id] === true) return
+        setBusy(previous => ({ ...previous, [project.id]: true }))
+        setError('')
+        try {
+          await api('start', { id: project.id })
+        } catch (failure) {
+          const details = failure && typeof failure.details === 'object' && failure.details !== null
+            ? failure.details
+            : {}
+          const owners = Array.isArray(details.owners)
+            ? details.owners.filter(owner => owner !== null && typeof owner === 'object' && Number.isInteger(owner.pid))
+            : []
+          if (failure && failure.code === 'port-in-use' && owners.length > 0) {
+            setPortPrompt({
+              project,
+              port: Number.isInteger(details.port) ? details.port : project.port,
+              owners,
+            })
+          } else {
+            setError(errorText(t, failure))
+          }
+        } finally {
+          setBusy(previous => ({ ...previous, [project.id]: false }))
+          void refresh()
+        }
+      }
+
+      /**
+       * The confirmation dialog's action: start again with `force`, which makes
+       * the Host re-discover the listeners and end them before spawning.
+       */
+      const killAndStart = async () => {
+        const prompt = portPrompt
+        setPortPrompt(null)
+        if (prompt === null) return
+        const { project } = prompt
+        setBusy(previous => ({ ...previous, [project.id]: true }))
+        setError('')
+        try {
+          await api('start', { id: project.id, force: true })
+          setNotice({
+            kind: 'ok',
+            text: fill(t('portBusyDone'), { port: prompt.port, name: project.name }),
+          })
+        } catch (failure) {
+          setError(errorText(t, failure))
+        } finally {
+          setBusy(previous => ({ ...previous, [project.id]: false }))
+          void refresh()
+        }
+      }
+
       const stop = (project) => run(project.id, () => api('stop', { id: project.id }))
       const restart = (project) => run(project.id, () => api('restart', { id: project.id }))
       const remove = (project) => run(project.id, () => api('remove', { id: project.id }))
@@ -831,7 +982,7 @@ window.__ModuleLoader__.load({
         if (bulk !== '') return
         setBulk(mode)
         setError('')
-        setBulkNotice(null)
+        setNotice(null)
         try {
           const data = await api(mode === 'start' ? 'start-all' : 'stop-all', { workspaceId })
           const started = Array.isArray(data.started) ? data.started : []
@@ -850,7 +1001,7 @@ window.__ModuleLoader__.load({
               + failed.map(item => item.name + '（' + errorText(t, item) + '）').join('、'))
           }
           if (parts.length === 0) parts.push(mode === 'start' ? t('bulkEmptyStart') : t('bulkEmptyStop'))
-          setBulkNotice({ kind: failed.length > 0 ? 'warn' : 'ok', text: parts.join(' · ') })
+          setNotice({ kind: failed.length > 0 ? 'warn' : 'ok', text: parts.join(' · ') })
         } catch (failure) {
           setError(errorText(t, failure))
         } finally {
@@ -871,6 +1022,7 @@ window.__ModuleLoader__.load({
         : frame.projects.filter(project => project.workspaceId === workspaceId)
       const processes = frame === null ? {} : frame.processes
       const anyBusy = Object.keys(busy).some(id => busy[id] === true)
+      const banner = error !== '' ? error : connectionError
       const activeCount = projects.reduce((count, project) => {
         const status = processes[project.id] === undefined ? '' : processes[project.id].status
         return count + (status === 'running' || status === 'starting' || status === 'stopping' ? 1 : 0)
@@ -895,9 +1047,12 @@ window.__ModuleLoader__.load({
                 }, t('add')),
               ),
             ),
-            error !== '' ? h('div', { className: 'dl-alert' },
-              h('span', null, error),
-              h('button', { className: 'dl-btn dl-btn-link', onClick: () => setError('') }, '✕'),
+            banner !== '' ? h('div', { className: 'dl-alert' },
+              h('span', null, banner),
+              h('button', {
+                className: 'dl-btn dl-btn-link',
+                onClick: () => { setError(''); setConnectionError('') },
+              }, '✕'),
             ) : null,
             frame !== null && frame.warning ? h('div', { className: 'dl-alert dl-alert-note' }, frame.warning) : null,
             workspaces.length === 0
@@ -939,13 +1094,13 @@ window.__ModuleLoader__.load({
                         }, bulk === 'stop' ? t('bulkStopping') : t('stopAll')),
                       ),
                     ),
-                    bulkNotice !== null
+                    notice !== null
                       ? h('div', {
-                        className: 'dl-alert' + (bulkNotice.kind === 'ok' ? ' dl-alert-note' : ''),
-                        role: bulkNotice.kind === 'ok' ? 'status' : 'alert',
+                        className: 'dl-alert' + (notice.kind === 'ok' ? ' dl-alert-note' : ''),
+                        role: notice.kind === 'ok' ? 'status' : 'alert',
                       },
-                        h('span', null, bulkNotice.text),
-                        h('button', { className: 'dl-btn dl-btn-link', onClick: () => setBulkNotice(null) }, '✕'),
+                        h('span', null, notice.text),
+                        h('button', { className: 'dl-btn dl-btn-link', onClick: () => setNotice(null) }, '✕'),
                       )
                       : null,
                     h('div', null, projects.map(project => h(ProjectRow, {
@@ -981,6 +1136,14 @@ window.__ModuleLoader__.load({
             t,
             onClose: () => setEditing(null),
             onSaved: () => { void refresh() },
+          })
+          : null,
+        portPrompt !== null
+          ? h(PortBusyDialog, {
+            prompt: portPrompt,
+            t,
+            onCancel: () => setPortPrompt(null),
+            onConfirm: () => { void killAndStart() },
           })
           : null,
       ))

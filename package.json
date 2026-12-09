@@ -1,6 +1,6 @@
 {
   "name": "dsh-dev-launcher",
-  "version": "0.4.0",
+  "version": "0.6.0",
   "description": "Scan each workspace for package.json projects, set a port, and start or stop them one at a time or all at once. Console output is shown in the panel and the agent can read the same in-memory output through the dev_launcher tool; nothing is written to a log file.",
   "type": "module",
   "main": "index.js",
@@ -15,12 +15,17 @@
     "index.js",
     "client.js",
     "src",
+    "skills",
+    "scripts",
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
     "icon.svg",
     "README.md"
   ],
+  "scripts": {
+    "skill:install": "node scripts/install-skill.mjs"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

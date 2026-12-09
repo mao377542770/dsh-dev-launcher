@@ -22,8 +22,10 @@
 ## 端口
 
 - 端口通过 `PORT` 和 `VITE_PORT` 环境变量注入进程，并在启动前检查本机是否已被占用。
+- 被占用时点「启动」会先弹出确认框，列出监听该端口的进程（名称 + PID）：点「结束并启动」会结束这些进程、等端口释放后再启动；占用者是本插件管理的另一个项目时，会先走正常停止流程。取消则什么都不做。
+- Host 只按端口重新发现占用者，不接受客户端传 PID；DSH 自身和系统进程（PID 0/4）不会被结束。结束的是整棵进程树（Windows `taskkill /T /F`；macOS/Linux 先 SIGTERM、必要时 SIGKILL），占用进程未保存的数据会丢失。
 - Vite 这类不读 `PORT` 的工具，在「编辑」里把命令写成 `pnpm dev -- --port {port}`，其中的 `{port}` 会被替换成你配置的端口。
-- 端口留空表示不注入、也不做占用检查。
+- 端口留空表示不注入、也不做占用检查。AI 侧 `dev_launcher` 的 `start` 也支持 `force: true` 做同样的事，但只在用户明确同意时使用。
 
 ## 控制台
 
@@ -36,7 +38,7 @@
 
 - `action: "list"` — 列出启动项、端口和运行状态（先拿 id）；可以带 `workspace` 只看某个工作区；
 - `action: "logs"` — 读取某个项目最近的控制台输出，`project` 传 id 或名称，`lines` 控制行数（默认 120，最多 400，结果另外限制在约 12000 字符内）；
-- `action: "start" / "stop" / "restart"` — 启动、停止或重启单个项目；
+- `action: "start" / "stop" / "restart"` — 启动、停止或重启单个项目；`start` 可带 `force: true`，先结束占用端口的进程再启动；
 - `action: "start-all" / "stop-all"` — 一键启动或停止某个工作区的全部启动项，结果按「已启动 / 已跳过 / 失败」分组返回。
 
 `workspace` 可以传工作区 id、名称或目录路径（绝对路径最稳，通常就是当前工作目录）；`start-all` / `stop-all` 不传时作用于全部工作区。
@@ -50,7 +52,7 @@
 3. 改代码，并用类型检查 / lint / 单测这类不依赖 dev server 的方式验证；
 4. `dev_launcher({ action: "start-all", workspace: "<同一目录>" })` — 改完再起，失败的用 `logs` 看报错。
 
-把这段流程写成 DSH 的本地 skill（例如 `dev-server-cycle`）之后，AI 在遇到「大改动 / 后端改动」时会默认先停、改完再起，不需要每次叮嘱。
+把这段流程固化成了 skill `dev-server-cycle`，并且随插件一起分发：`skills/dev-server-cycle/SKILL.md` 会在 Host 启动时通过 `ctx.skills.register()` 注册成运行时 skill。装好插件并重启 DSH 后，任何工作区的会话都能直接用它，不需要手动导入。只 clone 仓库时，运行 `npm run skill:install` 把它装进 `$DSH_HOME/skills/`（或用 `--project <项目目录>` 装进项目的 `.dsh/skills/`），文件系统 provider 会自动发现。
 
 
 在对话里说「看看 karasu-api 的控制台」或「帮我重启前端」时，AI 会调用这个工具，输出会以工具结果的形式出现在对话里（你也能看到）。工具读取的是内存里的同一份数据，不会额外产生日志文件。

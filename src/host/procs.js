@@ -6,35 +6,13 @@
  * through the API and renders it.
  */
 import { spawn } from 'node:child_process'
-import net from 'node:net'
 import { LauncherError } from './core.js'
+import { portInUse, portOwners, releasePort } from './ports.js'
 
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g
 
 /** Statuses that still own a live child process. */
 const ACTIVE = new Set(['starting', 'running', 'stopping'])
-
-/**
- * Whether something already listens on a local TCP port.
- * @param {number} port - 1–65535.
- * @param {number} [timeoutMs] - connection attempt budget.
- * @returns {Promise<boolean>}
- */
-export function portInUse(port, timeoutMs = 400) {
-  return new Promise((resolve) => {
-    const socket = net.createConnection({ host: '127.0.0.1', port })
-    let settled = false
-    const finish = (busy) => {
-      if (settled) return
-      settled = true
-      socket.destroy()
-      resolve(busy)
-    }
-    socket.setTimeout(timeoutMs, () => finish(false))
-    socket.once('connect', () => finish(true))
-    socket.once('error', () => finish(false))
-  })
-}
 
 /**
  * End a process and every child it spawned.
@@ -136,11 +114,55 @@ export class ProcessManager {
   }
 
   /**
+   * Make one project's port bindable again.
+   *
+   * Without `force` a live listener becomes a `port-in-use` error carrying the
+   * owner list, so the panel can ask before ending anything. With `force`, a
+   * dev server this manager already owns on that port is stopped cleanly first;
+   * any remaining listener is then ended and the port has to come back free.
+   * @param {{ id: string, name: string, port: number }} project
+   * @param {boolean} force - whether the user allowed ending the listener.
+   * @returns {Promise<void>}
+   */
+  async ensurePortFree(project, force) {
+    if (!(await portInUse(project.port))) return
+    if (!force) {
+      const owners = await portOwners(project.port)
+      const ownerText = owners.length === 0
+        ? ''
+        : '（' + owners.map(owner => (owner.name === '' ? 'PID ' + owner.pid : owner.name + ' PID ' + owner.pid)).join('、') + '）'
+      throw new LauncherError(
+        'port-in-use',
+        '端口 ' + project.port + ' 已被占用' + ownerText + '，请换一个端口或先停止占用它的程序',
+        409,
+        { port: project.port, owners },
+      )
+    }
+    for (const entry of [...this.entries.values()]) {
+      if (entry.id !== project.id && this.isActive(entry) && entry.port === project.port) {
+        await this.stop(entry.id)
+      }
+    }
+    if (!(await portInUse(project.port))) return
+    const owners = await portOwners(project.port)
+    if (owners.length === 0) {
+      throw new LauncherError(
+        'port-busy',
+        '端口 ' + project.port + ' 被占用，但无法识别占用进程，请手动处理。',
+        409,
+        { port: project.port },
+      )
+    }
+    await releasePort(project.port, owners)
+  }
+
+  /**
    * Start one project.
    * @param {object} project - stored launch entry.
+   * @param {{ force?: boolean }} [options] - `force` ends the process listening on the port first.
    * @returns {Promise<object>} the entry summary.
    */
-  async start(project) {
+  async start(project, { force = false } = {}) {
     const existing = this.entries.get(project.id)
     if (this.isActive(existing)) throw new LauncherError('already-running', '该项目已经在运行')
 
@@ -149,8 +171,8 @@ export class ProcessManager {
       if (project.port === null) throw new LauncherError('port-required', '命令里使用了 {port}，请先填写端口')
       command = command.split('{port}').join(String(project.port))
     }
-    if (project.port !== null && (await portInUse(project.port))) {
-      throw new LauncherError('port-in-use', '端口 ' + project.port + ' 已被占用，请换一个端口或先停止占用它的程序')
+    if (project.port !== null) {
+      await this.ensurePortFree(project, force)
     }
 
     const env = { ...process.env }
