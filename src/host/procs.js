@@ -226,6 +226,63 @@ export class ProcessManager {
   }
 
   /**
+   * Start several projects one after another. A project that is already active
+   * is skipped, and one project's failure never aborts the rest: the caller gets
+   * a per-project outcome so the panel can show a single summary line.
+   * @param {object[]} projects - stored launch entries, in start order.
+   * @returns {Promise<{ started: string[], skipped: string[], failed: Array<{ id: string, name: string, code: string, message: string }> }>}
+   */
+  async startMany(projects) {
+    const started = []
+    const skipped = []
+    const failed = []
+    for (const project of projects) {
+      if (this.isActive(this.entries.get(project.id))) {
+        skipped.push(project.id)
+        continue
+      }
+      try {
+        await this.start(project)
+        started.push(project.id)
+      } catch (error) {
+        failed.push({
+          id: project.id,
+          name: project.name,
+          code: error instanceof LauncherError ? error.code : 'start-failed',
+          message: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    return { started, skipped, failed }
+  }
+
+  /**
+   * Stop every active project among `projects`. Stops run in parallel so one
+   * slow shutdown cannot hold the others; a timeout is reported per project.
+   * @param {object[]} projects - stored launch entries to consider.
+   * @returns {Promise<{ stopped: string[], failed: Array<{ id: string, name: string, message: string }> }>}
+   */
+  async stopMany(projects) {
+    const targets = projects.filter(project => this.isActive(this.entries.get(project.id)))
+    const stopped = []
+    const failed = []
+    await Promise.all(targets.map(async (project) => {
+      try {
+        const summary = await this.stop(project.id)
+        if (summary.status === 'failed') failed.push({ id: project.id, name: project.name, message: '停止超时，进程可能仍在运行' })
+        else stopped.push(project.id)
+      } catch (error) {
+        failed.push({
+          id: project.id,
+          name: project.name,
+          message: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }))
+    return { stopped, failed }
+  }
+
+  /**
    * Stop one project and wait until its process tree is gone.
    * @param {string} id - project id.
    * @returns {Promise<object>} the settled entry summary.

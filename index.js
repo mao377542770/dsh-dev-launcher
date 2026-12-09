@@ -39,7 +39,7 @@ export function apply(ctx, config) {
       const tools = injected.get('tools')
       if (tools === undefined || tools === null || typeof tools.register !== 'function') return
       injected.effect(
-        () => tools.register(createDevLauncherTool({ store, manager })),
+        () => tools.register(createDevLauncherTool({ ctx, store, manager })),
         'dsh-dev-launcher: dev_launcher tool',
       )
     })

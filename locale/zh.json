@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "开发启动器",
-    "description": "扫描每个工作区里的 package.json，手动配置端口后启动或停止项目；控制台输出直接显示在面板里，对话里的 AI 也能通过 dev_launcher 工具读取同一份输出，不写任何日志文件。",
+    "description": "扫描每个工作区里的 package.json，手动配置端口后启动或停止项目，也可以一键启动/停止当前工作区的全部项目；控制台输出直接显示在面板里，对话里的 AI 也能通过 dev_launcher 工具读取同一份输出，不写任何日志文件。",
     "detail": "docs/DETAIL.md"
   }
 }

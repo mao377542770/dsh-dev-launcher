@@ -37,6 +37,20 @@ window.__ModuleLoader__.load({
       start: '启动',
       stop: '停止',
       restart: '重启',
+      startAll: '全部启动',
+      stopAll: '全部停止',
+      startAllHint: '启动当前工作区的全部项目',
+      stopAllHint: '停止当前工作区的全部项目',
+      bulkStarting: '启动中…',
+      bulkStopping: '停止中…',
+      sumProjects: '个项目',
+      sumRunning: '个运行中',
+      bulkStartedLabel: '已启动',
+      bulkSkippedLabel: '已在运行，跳过',
+      bulkFailedLabel: '失败',
+      bulkStoppedLabel: '已停止',
+      bulkEmptyStart: '没有需要启动的项目，全部都已在运行。',
+      bulkEmptyStop: '当前没有运行中的项目。',
       console: '控制台',
       hideConsole: '收起',
       edit: '编辑',
@@ -92,6 +106,20 @@ window.__ModuleLoader__.load({
       start: 'Start',
       stop: 'Stop',
       restart: 'Restart',
+      startAll: 'Start all',
+      stopAll: 'Stop all',
+      startAllHint: 'Start every project in this workspace',
+      stopAllHint: 'Stop every project in this workspace',
+      bulkStarting: 'Starting…',
+      bulkStopping: 'Stopping…',
+      sumProjects: 'projects',
+      sumRunning: 'running',
+      bulkStartedLabel: 'Started',
+      bulkSkippedLabel: 'Already running, skipped',
+      bulkFailedLabel: 'Failed',
+      bulkStoppedLabel: 'Stopped',
+      bulkEmptyStart: 'Nothing to start; every project is already running.',
+      bulkEmptyStop: 'No project is running.',
       console: 'Console',
       hideConsole: 'Hide',
       edit: 'Edit',
@@ -171,6 +199,11 @@ window.__ModuleLoader__.load({
 .dl-tab[data-active='true'] { background: var(--dsw-alias-bg-layer-2); border-color: var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-primary); }
 .dl-tab:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+
+.dl-bulk { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin: 0 0 12px; }
+.dl-bulk-sum { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dl-bulk-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .dl-card { border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1);
   margin-bottom: 10px; overflow: hidden; box-shadow: 0 1px 2px rgba(0, 0, 0, .04); }
@@ -740,6 +773,8 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState({})
       const [addOpen, setAddOpen] = useState(false)
       const [editing, setEditing] = useState(null)
+      const [bulk, setBulk] = useState('')
+      const [bulkNotice, setBulkNotice] = useState(null)
       const workspaceRef = useRef('')
 
       const refresh = useCallback(async () => {
@@ -766,6 +801,7 @@ window.__ModuleLoader__.load({
       const selectWorkspace = (id) => {
         workspaceRef.current = id
         setWorkspaceId(id)
+        setBulkNotice(null)
       }
 
       const run = async (id, work) => {
@@ -786,6 +822,43 @@ window.__ModuleLoader__.load({
       const restart = (project) => run(project.id, () => api('restart', { id: project.id }))
       const remove = (project) => run(project.id, () => api('remove', { id: project.id }))
 
+      /**
+       * Start or stop every project of the current workspace in one call and
+       * turn the Host's per-project outcome into one summary line.
+       * @param {'start' | 'stop'} mode
+       */
+      const runBulk = async (mode) => {
+        if (bulk !== '') return
+        setBulk(mode)
+        setError('')
+        setBulkNotice(null)
+        try {
+          const data = await api(mode === 'start' ? 'start-all' : 'stop-all', { workspaceId })
+          const started = Array.isArray(data.started) ? data.started : []
+          const stopped = Array.isArray(data.stopped) ? data.stopped : []
+          const skipped = Array.isArray(data.skipped) ? data.skipped : []
+          const failed = Array.isArray(data.failed) ? data.failed : []
+          const parts = []
+          if (mode === 'start') {
+            if (started.length > 0) parts.push(t('bulkStartedLabel') + ' ' + started.length)
+            if (skipped.length > 0) parts.push(t('bulkSkippedLabel') + ' ' + skipped.length)
+          } else if (stopped.length > 0) {
+            parts.push(t('bulkStoppedLabel') + ' ' + stopped.length)
+          }
+          if (failed.length > 0) {
+            parts.push(t('bulkFailedLabel') + ' ' + failed.length + '：'
+              + failed.map(item => item.name + '（' + errorText(t, item) + '）').join('、'))
+          }
+          if (parts.length === 0) parts.push(mode === 'start' ? t('bulkEmptyStart') : t('bulkEmptyStop'))
+          setBulkNotice({ kind: failed.length > 0 ? 'warn' : 'ok', text: parts.join(' · ') })
+        } catch (failure) {
+          setError(errorText(t, failure))
+        } finally {
+          setBulk('')
+          void refresh()
+        }
+      }
+
       const savePort = async (project, port) => {
         await api('update', { id: project.id, port })
         await refresh()
@@ -797,6 +870,11 @@ window.__ModuleLoader__.load({
         ? []
         : frame.projects.filter(project => project.workspaceId === workspaceId)
       const processes = frame === null ? {} : frame.processes
+      const anyBusy = Object.keys(busy).some(id => busy[id] === true)
+      const activeCount = projects.reduce((count, project) => {
+        const status = processes[project.id] === undefined ? '' : processes[project.id].status
+        return count + (status === 'running' || status === 'starting' || status === 'stopping' ? 1 : 0)
+      }, 0)
 
       return h(React.Fragment, null,
         h('style', { key: 'dl-styles' }, CSS),
@@ -837,21 +915,54 @@ window.__ModuleLoader__.load({
                 )),
               ),
             currentWorkspace !== undefined
-              ? (projects.length === 0
-                ? h('div', { className: 'dl-empty' }, t('emptyProjects'))
-                : h('div', null, projects.map(project => h(ProjectRow, {
-                  key: project.id,
-                  project,
-                  process: processes[project.id],
-                  t,
-                  busy: busy[project.id] === true,
-                  onStart: start,
-                  onStop: stop,
-                  onRestart: restart,
-                  onRemove: remove,
-                  onSavePort: savePort,
-                  onEdit: setEditing,
-                }))))
+              ? h(React.Fragment, null,
+                projects.length === 0
+                  ? h('div', { className: 'dl-empty' }, t('emptyProjects'))
+                  : h(React.Fragment, null,
+                    h('div', { className: 'dl-bulk' },
+                      h('span', { className: 'dl-bulk-sum' },
+                        projects.length + ' ' + t('sumProjects'),
+                        activeCount > 0 ? ' · ' + activeCount + ' ' + t('sumRunning') : null,
+                      ),
+                      h('div', { className: 'dl-bulk-actions' },
+                        h('button', {
+                          className: 'dl-btn',
+                          disabled: bulk !== '' || anyBusy || activeCount === projects.length,
+                          title: t('startAllHint'),
+                          onClick: () => { void runBulk('start') },
+                        }, bulk === 'start' ? t('bulkStarting') : t('startAll')),
+                        h('button', {
+                          className: 'dl-btn',
+                          disabled: bulk !== '' || anyBusy || activeCount === 0,
+                          title: t('stopAllHint'),
+                          onClick: () => { void runBulk('stop') },
+                        }, bulk === 'stop' ? t('bulkStopping') : t('stopAll')),
+                      ),
+                    ),
+                    bulkNotice !== null
+                      ? h('div', {
+                        className: 'dl-alert' + (bulkNotice.kind === 'ok' ? ' dl-alert-note' : ''),
+                        role: bulkNotice.kind === 'ok' ? 'status' : 'alert',
+                      },
+                        h('span', null, bulkNotice.text),
+                        h('button', { className: 'dl-btn dl-btn-link', onClick: () => setBulkNotice(null) }, '✕'),
+                      )
+                      : null,
+                    h('div', null, projects.map(project => h(ProjectRow, {
+                      key: project.id,
+                      project,
+                      process: processes[project.id],
+                      t,
+                      busy: bulk !== '' || busy[project.id] === true,
+                      onStart: start,
+                      onStop: stop,
+                      onRestart: restart,
+                      onRemove: remove,
+                      onSavePort: savePort,
+                      onEdit: setEditing,
+                    }))),
+                  ),
+              )
               : null,
             h('p', { className: 'dl-hint' }, t('portHint') + ' ' + t('consoleHint')),
           ),

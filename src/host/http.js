@@ -10,6 +10,7 @@ import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { LauncherError, isInside, messageOf, optionalPort, requireDirectory, requireId } from './core.js'
 import { scanWorkspace } from './scan.js'
+import { findWorkspace, listWorkspaces } from './workspaces.js'
 
 export const ROUTE_PREFIX = '/dsh-dev-launcher/api'
 
@@ -130,55 +131,6 @@ function readJsonBody(req, limit = 1 << 20) {
 }
 
 /**
- * Directories shown as workspaces: the durable registry plus the session
- * default directory when it is not registered yet.
- * @param {import('@deepseek-ai/cordis').Context} ctx
- * @returns {Array<{ id: string, title: string, path: string, synthetic?: boolean }>}
- */
-function listWorkspaces(ctx) {
-  const output = []
-  const seen = new Set()
-  const registry = ctx.get('workspaceRegistry')
-  let registered = []
-  try {
-    registered = typeof registry?.list === 'function' ? registry.list() : []
-  } catch {
-    registered = []
-  }
-  for (const workspace of registered) {
-    if (workspace === null || typeof workspace !== 'object') continue
-    if (typeof workspace.path !== 'string' || workspace.path === '') continue
-    const resolved = path.resolve(workspace.path)
-    if (seen.has(resolved)) continue
-    seen.add(resolved)
-    output.push({
-      id: String(workspace.id),
-      title: typeof workspace.title === 'string' && workspace.title !== '' ? workspace.title : path.basename(resolved),
-      path: resolved,
-    })
-  }
-  const working = ctx.get('workingDirectory')
-  const fallback = typeof working?.defaultDirectory === 'string' ? working.defaultDirectory : ''
-  if (fallback !== '' && !seen.has(path.resolve(fallback))) {
-    output.push({ id: '__cwd__', title: '默认目录', path: path.resolve(fallback), synthetic: true })
-  }
-  return output
-}
-
-/**
- * Resolve a workspace entry by the id the panel sent.
- * @param {import('@deepseek-ai/cordis').Context} ctx
- * @param {unknown} workspaceId
- * @returns {{ id: string, title: string, path: string }}
- */
-function findWorkspace(ctx, workspaceId) {
-  const workspaces = listWorkspaces(ctx)
-  const found = workspaces.find(workspace => workspace.id === workspaceId)
-  if (found === undefined) throw new LauncherError('workspace-missing', '工作区不存在，请刷新后重试', 404)
-  return found
-}
-
-/**
  * Directory existence for the workspace tabs.
  * @param {string} dir
  * @returns {Promise<boolean>}
@@ -189,6 +141,26 @@ async function directoryExists(dir) {
   } catch {
     return false
   }
+}
+
+/**
+ * Projects a bulk call applies to: explicit ids first, then one workspace, then
+ * every stored entry. Unknown ids are dropped silently; the panel only sends
+ * ids it rendered from the same store.
+ * @param {import('./store.js').ProjectStore} store
+ * @param {{ ids?: unknown, workspaceId?: unknown }} payload
+ * @returns {Promise<object[]>}
+ */
+async function pickProjects(store, payload) {
+  const projects = await store.list()
+  if (Array.isArray(payload.ids) && payload.ids.length > 0) {
+    const wanted = new Set(payload.ids.filter(id => typeof id === 'string'))
+    return projects.filter(project => wanted.has(project.id))
+  }
+  if (typeof payload.workspaceId === 'string' && payload.workspaceId !== '') {
+    return projects.filter(project => project.workspaceId === payload.workspaceId)
+  }
+  return projects
 }
 
 const METHODS = {
@@ -310,6 +282,28 @@ const METHODS = {
   async stop({ manager }, payload) {
     const id = requireId(payload.id, 'id')
     return manager.stop(id)
+  },
+
+  /**
+   * Start every entry in scope in one call.
+   * @param {{ store: any, manager: any }} deps
+   * @param {{ workspaceId?: string, ids?: string[] }} payload - scope; omitted means all entries.
+   */
+  async 'start-all'({ store, manager }, payload) {
+    const projects = await pickProjects(store, payload)
+    const result = await manager.startMany(projects)
+    return { total: projects.length, ...result }
+  },
+
+  /**
+   * Stop every running entry in scope in one call.
+   * @param {{ store: any, manager: any }} deps
+   * @param {{ workspaceId?: string, ids?: string[] }} payload - scope; omitted means all entries.
+   */
+  async 'stop-all'({ store, manager }, payload) {
+    const projects = await pickProjects(store, payload)
+    const result = await manager.stopMany(projects)
+    return { total: projects.length, ...result }
   },
 
   /**

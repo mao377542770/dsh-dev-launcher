@@ -1,7 +1,7 @@
 {
   "name": "dsh-dev-launcher",
-  "version": "0.2.0",
-  "description": "Scan each workspace for package.json projects, set a port, and start or stop them. Console output is shown in the panel and the agent can read the same in-memory output through the dev_launcher tool; nothing is written to a log file.",
+  "version": "0.4.0",
+  "description": "Scan each workspace for package.json projects, set a port, and start or stop them one at a time or all at once. Console output is shown in the panel and the agent can read the same in-memory output through the dev_launcher tool; nothing is written to a log file.",
   "type": "module",
   "main": "index.js",
   "exports": {

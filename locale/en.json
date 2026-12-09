@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Dev launcher",
-    "description": "Scan each workspace for package.json projects, set a port, and start or stop them. Console output is shown in the panel and the agent can read the same in-memory output through the dev_launcher tool; nothing is written to a log file.",
+    "description": "Scan each workspace for package.json projects, set a port, and start or stop them one at a time or with start all / stop all for the whole workspace. Console output is shown in the panel and the agent can read the same in-memory output through the dev_launcher tool; nothing is written to a log file.",
     "detail": "docs/DETAIL.md"
   }
 }
